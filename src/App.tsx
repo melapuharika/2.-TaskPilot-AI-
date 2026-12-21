@@ -362,6 +362,7 @@ export const App: React.FC = () => {
                   teamMembers={teamMembers}
                   onUpdateStatus={handleUpdateTaskStatus}
                   onAddTask={handleAddTask}
+                  readOnly={uiMode !== 'demo'}
                 />
               )}
 

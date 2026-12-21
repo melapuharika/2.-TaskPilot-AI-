@@ -18,6 +18,8 @@ interface MyTasksPageProps {
   teamMembers: TeamMember[];
   onUpdateStatus: (taskId: string, newStatus: TaskStatus) => void;
   onAddTask: (task: Omit<TaskItem, 'id' | 'key'>) => void;
+  /** When true, hides/disables all task creation and status-editing controls. */
+  readOnly?: boolean;
 }
 
 const COLUMNS: { id: TaskStatus; label: string; color: string }[] = [
@@ -32,6 +34,7 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
   teamMembers,
   onUpdateStatus,
   onAddTask,
+  readOnly = false,
 }) => {
   const [viewMode, setViewMode] = useState<'list' | 'board'>('list');
   const [query, setQuery] = useState('');
@@ -66,6 +69,7 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
   };
 
   const openAddModal = () => {
+    if (readOnly) return;
     lastTriggerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPointsError(null);
@@ -129,6 +133,7 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
 
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!newTitle.trim()) return;
 
     const trimmedPoints = newPoints.trim();
@@ -250,9 +255,19 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
               </button>
             </div>
 
-            <button type="button" className="btn btn-primary" onClick={openAddModal}>
-              <Plus size={16} /> New Task
-            </button>
+            {readOnly ? (
+              <span
+                className="badge badge-neutral"
+                aria-label="Read-only task view"
+                title="Task creation and status editing are disabled in read-only mode."
+              >
+                Read-Only
+              </span>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={openAddModal}>
+                <Plus size={16} /> New Task
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -260,7 +275,9 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
       {/* Results Count */}
       <div style={{ fontSize: '12px', color: 'var(--text-muted)', paddingLeft: '4px' }}>
         Showing <strong style={{ color: 'var(--text-primary)' }}>{filteredTasks.length}</strong> of{' '}
-        {tasks.length} demo tasks (changes stay in local browser state only).
+        {readOnly
+          ? `${tasks.length} issues (read-only view).`
+          : `${tasks.length} demo tasks (changes stay in local browser state only).`}
       </div>
 
       {/* List View */}
@@ -274,7 +291,7 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
                   <th>Task Title</th>
                   <th>Category</th>
                   <th>Assignee</th>
-                  <th>Status (Editable)</th>
+                  <th>{readOnly ? 'Status' : 'Status (Editable)'}</th>
                   <th>Priority</th>
                   <th>Pts</th>
                   <th>Due</th>
@@ -289,13 +306,23 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
                         title={tasks.length === 0 ? 'No tasks available' : 'No tasks match your filters'}
                         description={
                           tasks.length === 0
-                            ? 'Create a new demo task or refresh to load sample tasks.'
+                            ? readOnly
+                              ? 'No issues are available in the current read-only view.'
+                              : 'Create a new demo task or refresh to load sample tasks.'
                             : 'Try clearing the search box or switching status/priority filters.'
                         }
-                        actionLabel={tasks.length === 0 ? 'New Task' : 'Clear Filters'}
+                        actionLabel={
+                          tasks.length === 0
+                            ? readOnly
+                              ? undefined
+                              : 'New Task'
+                            : 'Clear Filters'
+                        }
                         onAction={
                           tasks.length === 0
-                            ? openAddModal
+                            ? readOnly
+                              ? undefined
+                              : openAddModal
                             : () => {
                                 setQuery('');
                                 setStatusFilter('all');
@@ -350,18 +377,25 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
                           )}
                         </td>
                         <td>
-                          <select
-                            className="select"
-                            style={{ height: '30px', fontSize: '12px', width: '128px' }}
-                            value={task.status}
-                            onChange={(e) => onUpdateStatus(task.id, e.target.value as TaskStatus)}
-                            aria-label={`Change status for ${task.key}`}
-                          >
-                            <option value="todo">To Do</option>
-                            <option value="in-progress">In Progress</option>
-                            <option value="review">In Review</option>
-                            <option value="done">Done</option>
-                          </select>
+                          {readOnly ? (
+                            <StatusBadge status={task.status} />
+                          ) : (
+                            <select
+                              className="select"
+                              style={{ height: '30px', fontSize: '12px', width: '128px' }}
+                              value={task.status}
+                              onChange={(e) => {
+                                if (readOnly) return;
+                                onUpdateStatus(task.id, e.target.value as TaskStatus);
+                              }}
+                              aria-label={`Change status for ${task.key}`}
+                            >
+                              <option value="todo">To Do</option>
+                              <option value="in-progress">In Progress</option>
+                              <option value="review">In Review</option>
+                              <option value="done">Done</option>
+                            </select>
+                          )}
                         </td>
                         <td>
                           <PriorityBadge priority={task.priority} />
@@ -550,32 +584,45 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
               </div>
             </div>
 
-            <div style={{ marginTop: '18px' }}>
-              <label className="field-label" htmlFor="modal-status-select">
-                Update Status (Demo State)
-              </label>
-              <select
-                id="modal-status-select"
-                className="select"
-                value={selectedTask.status}
-                onChange={(e) => {
-                  const next = e.target.value as TaskStatus;
-                  onUpdateStatus(selectedTask.id, next);
-                  setSelectedTask({ ...selectedTask, status: next });
+            {readOnly ? (
+              <div
+                style={{
+                  marginTop: '18px',
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <option value="todo">To Do</option>
-                <option value="in-progress">In Progress</option>
-                <option value="review">In Review</option>
-                <option value="done">Done</option>
-              </select>
-            </div>
+                Read-only issue — status editing is disabled.
+              </div>
+            ) : (
+              <div style={{ marginTop: '18px' }}>
+                <label className="field-label" htmlFor="modal-status-select">
+                  Update Status (Demo State)
+                </label>
+                <select
+                  id="modal-status-select"
+                  className="select"
+                  value={selectedTask.status}
+                  onChange={(e) => {
+                    if (readOnly) return;
+                    const next = e.target.value as TaskStatus;
+                    onUpdateStatus(selectedTask.id, next);
+                    setSelectedTask({ ...selectedTask, status: next });
+                  }}
+                >
+                  <option value="todo">To Do</option>
+                  <option value="in-progress">In Progress</option>
+                  <option value="review">In Review</option>
+                  <option value="done">Done</option>
+                </select>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* Add Task Modal */}
-      {showAddModal && (
+      {!readOnly && showAddModal && (
         <div className="overlay" onClick={closeAddModal}>
           <form
             className="modal"
