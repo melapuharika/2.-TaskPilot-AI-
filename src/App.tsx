@@ -24,6 +24,16 @@ import {
   getDataSource,
   getIntegrationStatusForMode,
 } from './services/serviceFactory';
+import type { TaskPilotDataSource } from './services/dataSource';
+import type { ForgeBridgeAdapter } from './services/forgeBridge';
+import {
+  canSwitchWorkspaceMode,
+  loadRuntimeDashboard,
+  resolveAssistantDataSource,
+  shouldRunDemoAttentionRadar,
+  type LoadStatus,
+  type RuntimeMode,
+} from './services/runtimeState';
 import { getNextDemoTaskKey } from './utils/taskKey';
 import type {
   ActivityItem,
@@ -41,8 +51,6 @@ import type {
   TeamMember,
   WorkspaceSettings,
 } from './types';
-
-type LoadStatus = 'loading' | 'ready' | 'error';
 
 const DEFAULT_SHELL_SETTINGS: WorkspaceSettings = {
   workspaceName: 'TaskPilot Workspace',
@@ -75,10 +83,21 @@ const SECTION_LABELS: Record<Exclude<NavSection, 'settings'>, string> = {
   reports: 'Reports',
 };
 
-export const App: React.FC = () => {
+export interface AppProps {
+  /**
+   * Optional injected Forge bridge for future `jira:projectPage` runtime hosting.
+   * When omitted (default standalone mode), Demo Mode behaves identically.
+   */
+  bridge?: ForgeBridgeAdapter | null;
+}
+
+export const App: React.FC<AppProps> = ({ bridge = null }) => {
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
   const [uiMode, setUiMode] = useState<DataSourceMode>(() => getActiveDataSourceMode());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('demo');
+  const [liveJiraProjectKey, setLiveJiraProjectKey] = useState<string | null>(null);
+  const activeDataSourceRef = useRef<TaskPilotDataSource | null>(null);
 
   // Async load lifecycle state
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -118,68 +137,69 @@ export const App: React.FC = () => {
     }
 
     try {
-      const dataSource = getDataSource();
-      const [
-        statusData,
-        initialSettingsData,
-        tasksData,
-        teamData,
-        velocityData,
-        activityData,
-        insightsData,
-        reportsData,
-        promptsData,
-      ] = await Promise.all([
-        dataSource.getIntegrationStatus(),
-        dataSource.getInitialSettings(),
-        dataSource.getTasks(),
-        dataSource.getTeamMembers(),
-        dataSource.getVelocity(),
-        dataSource.getActivity(),
-        dataSource.getAIInsights(),
-        dataSource.getReports(),
-        dataSource.getPromptSuggestions(),
-      ]);
-
-      const signalsData = await dataSource.getAttentionSignals(tasksData, teamData);
-
+      const result = await loadRuntimeDashboard({ bridge });
       if (!isMountedRef.current || requestIdRef.current !== requestId) {
         return;
       }
 
-      setDemoIntegrationStatus(statusData);
-      setTasks(tasksData);
-      setTeamMembers(teamData);
-      setVelocity(velocityData);
-      setActivity(activityData);
-      setInsights(insightsData);
-      setAttentionSignals(signalsData);
-      setReports(reportsData);
-      setPromptSuggestions(promptsData);
+      if (!result.ok) {
+        if (result.runtimeMode === 'jira-error') {
+          // Clear any previously loaded Jira data so stale data never lingers on error.
+          activeDataSourceRef.current = null;
+          setLiveJiraProjectKey(null);
+          setDemoIntegrationStatus(null);
+          setTasks([]);
+          setTeamMembers([]);
+          setVelocity([]);
+          setActivity([]);
+          setInsights([]);
+          setAttentionSignals([]);
+          setReports([]);
+          setPromptSuggestions([]);
+          setRuntimeMode('jira-error');
+          setUiMode('jira');
+          setLoadError(result.message);
+          setLoadStatus('error');
+          return;
+        }
+        setLoadError(result.message);
+        if (mode === 'initial') {
+          setLoadStatus('error');
+        }
+        return;
+      }
+
+      activeDataSourceRef.current = result.dataSource;
+      setLiveJiraProjectKey(result.projectKey);
+      setRuntimeMode(result.runtimeMode);
+      if (result.uiMode !== null) {
+        setUiMode(result.uiMode);
+      }
+
+      const { bundle } = result;
+      setDemoIntegrationStatus(bundle.status);
+      setTasks(bundle.tasks);
+      setTeamMembers(bundle.teamMembers);
+      setVelocity(bundle.velocity);
+      setActivity(bundle.activity);
+      setInsights(bundle.insights);
+      setAttentionSignals(bundle.attentionSignals);
+      setReports(bundle.reports);
+      setPromptSuggestions(bundle.promptSuggestions);
 
       // Apply initial settings once so refreshing data never wipes user theme/profile edits.
       if (!settingsInitializedRef.current) {
         settingsInitializedRef.current = true;
-        setSettings(initialSettingsData);
+        setSettings(bundle.initialSettings);
       }
 
       setLoadStatus('ready');
-    } catch (err) {
-      if (!isMountedRef.current || requestIdRef.current !== requestId) {
-        return;
-      }
-      const message =
-        err instanceof Error ? err.message : 'An unexpected error occurred while loading data.';
-      setLoadError(message);
-      if (mode === 'initial') {
-        setLoadStatus('error');
-      }
     } finally {
       if (isMountedRef.current && requestIdRef.current === requestId) {
         setIsRefreshing(false);
       }
     }
-  }, []);
+  }, [bridge]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -193,12 +213,13 @@ export const App: React.FC = () => {
 
   // Recompute advisory Team Attention Radar signals asynchronously when Demo tasks change.
   useEffect(() => {
-    if (loadStatus !== 'ready' || uiMode !== 'demo') return;
+    if (!shouldRunDemoAttentionRadar(loadStatus, runtimeMode, uiMode)) return;
 
     const radarRequestId = radarRequestIdRef.current + 1;
     radarRequestIdRef.current = radarRequestId;
 
-    void getDataSource()
+    const dataSource = activeDataSourceRef.current ?? getDataSource();
+    void dataSource
       .getAttentionSignals(tasks, teamMembers)
       .then((signals) => {
         if (!isMountedRef.current || radarRequestIdRef.current !== radarRequestId) return;
@@ -208,7 +229,7 @@ export const App: React.FC = () => {
         if (!isMountedRef.current || radarRequestIdRef.current !== radarRequestId) return;
         setAttentionSignals([]);
       });
-  }, [loadStatus, uiMode, tasks, teamMembers]);
+  }, [loadStatus, runtimeMode, uiMode, tasks, teamMembers]);
 
   // Apply light/dark theme attribute to <html> so CSS tokens switch globally.
   useEffect(() => {
@@ -222,20 +243,30 @@ export const App: React.FC = () => {
     }));
   };
 
+  const handleSwitchUiMode = useCallback(
+    (nextMode: DataSourceMode) => {
+      if (!canSwitchWorkspaceMode(runtimeMode, bridge !== null)) {
+        return;
+      }
+      setUiMode(nextMode);
+    },
+    [bridge, runtimeMode]
+  );
+
   const handleRefresh = () => {
-    if (uiMode === 'jira') return;
+    if (runtimeMode === 'demo' && uiMode === 'jira') return;
     void loadDashboardData(loadStatus === 'ready' ? 'refresh' : 'initial');
   };
 
   const handleUpdateTaskStatus = (taskId: string, newStatus: TaskStatus) => {
-    if (uiMode !== 'demo') return;
+    if (runtimeMode !== 'demo' || uiMode !== 'demo') return;
     setTasks((prev) =>
       prev.map((task) => (task.id === taskId ? { ...task, status: newStatus } : task))
     );
   };
 
   const handleAddTask = (newTask: Omit<TaskItem, 'id' | 'key'>) => {
-    if (uiMode !== 'demo') return;
+    if (runtimeMode !== 'demo' || uiMode !== 'demo') return;
     setTasks((prev) => {
       const nextKey = getNextDemoTaskKey(prev);
       const uniqueSuffix =
@@ -253,10 +284,15 @@ export const App: React.FC = () => {
 
   const handleAskAssistant = useCallback(
     async (prompt: string): Promise<AssistantReply> => {
-      const dataSource = getDataSource();
+      const dataSource = resolveAssistantDataSource(
+        runtimeMode,
+        bridge !== null,
+        activeDataSourceRef.current,
+        getDataSource
+      );
       return dataSource.generateAssistantReply(prompt, tasks, teamMembers);
     },
-    [tasks, teamMembers]
+    [bridge, runtimeMode, tasks, teamMembers]
   );
 
   const handleAddChatMessage = useCallback((message: ChatMessage) => {
@@ -269,9 +305,19 @@ export const App: React.FC = () => {
 
   const openTasksCount = tasks.filter((t) => t.status !== 'done').length;
 
+  const isLiveJiraSession = runtimeMode === 'jira';
+  const isJiraErrorSession = runtimeMode === 'jira-error';
+  const isDisconnectedJiraPreview = runtimeMode === 'demo' && uiMode === 'jira';
+  const canSwitchMode = canSwitchWorkspaceMode(runtimeMode, bridge !== null);
+
   const displayedIntegrationStatus: IntegrationStatus =
-    uiMode === 'jira'
-      ? getIntegrationStatusForMode('jira')
+    isLiveJiraSession && demoIntegrationStatus
+      ? demoIntegrationStatus
+      : uiMode === 'jira'
+      ? {
+          ...getIntegrationStatusForMode('jira'),
+          ...(liveJiraProjectKey ? { projectKey: liveJiraProjectKey } : {}),
+        }
       : demoIntegrationStatus ?? getIntegrationStatusForMode('demo');
 
   return (
@@ -281,6 +327,8 @@ export const App: React.FC = () => {
         onSelectSection={setActiveSection}
         openTasksCount={openTasksCount}
         uiMode={uiMode}
+        isLiveJira={isLiveJiraSession}
+        isJiraError={isJiraErrorSession}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -291,43 +339,66 @@ export const App: React.FC = () => {
           theme={settings.theme}
           onToggleTheme={handleToggleTheme}
           onRefresh={handleRefresh}
-          isRefreshing={isRefreshing || (uiMode === 'demo' && loadStatus === 'loading')}
+          isRefreshing={isRefreshing || (!isDisconnectedJiraPreview && loadStatus === 'loading')}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           userName={settings.userName}
-          userRole={uiMode === 'jira' ? 'Read-Only Preview' : settings.userRole}
+          userRole={
+            isLiveJiraSession
+              ? 'Read-Only Jira'
+              : isJiraErrorSession
+              ? 'Jira Unavailable'
+              : uiMode === 'jira'
+              ? 'Read-Only Preview'
+              : settings.userRole
+          }
           uiMode={uiMode}
+          isLiveJira={isLiveJiraSession}
+          isJiraError={isJiraErrorSession}
           integrationStatus={displayedIntegrationStatus}
         />
 
         <main className="page-content">
-          {uiMode === 'jira' && activeSection !== 'settings' && (
+          {isJiraErrorSession && (
+            <ErrorState
+              title="Unable to load Jira project"
+              message={loadError ?? 'Jira project context could not be loaded safely.'}
+              onRetry={() => void loadDashboardData('initial')}
+            />
+          )}
+
+          {isDisconnectedJiraPreview && activeSection !== 'settings' && (
             <JiraNotConnectedState
               sectionName={SECTION_LABELS[activeSection]}
-              onSwitchToDemo={() => setUiMode('demo')}
+              onSwitchToDemo={() => handleSwitchUiMode('demo')}
               onOpenSettings={() => setActiveSection('settings')}
             />
           )}
 
-          {uiMode === 'jira' && activeSection === 'settings' && (
+          {isDisconnectedJiraPreview && activeSection === 'settings' && (
             <SettingsPage
               settings={settings}
               uiMode={uiMode}
-              onSwitchUiMode={setUiMode}
+              onSwitchUiMode={handleSwitchUiMode}
+              modeSwitchDisabled={!canSwitchMode}
+              isLiveJira={isLiveJiraSession}
+              isJiraError={isJiraErrorSession}
               integrationStatus={displayedIntegrationStatus}
               onUpdateSettings={setSettings}
             />
           )}
 
-          {uiMode === 'demo' && loadStatus === 'loading' && <LoadingState />}
+          {((runtimeMode === 'demo' && uiMode === 'demo') || runtimeMode === 'jira') &&
+            loadStatus === 'loading' && <LoadingState />}
 
-          {uiMode === 'demo' && loadStatus === 'error' && (
+          {runtimeMode === 'demo' && uiMode === 'demo' && loadStatus === 'error' && (
             <ErrorState
               message={loadError ?? 'Could not load data from the active workspace source.'}
               onRetry={() => void loadDashboardData('initial')}
             />
           )}
 
-          {uiMode === 'demo' && loadStatus === 'ready' && (
+          {((runtimeMode === 'demo' && uiMode === 'demo') || runtimeMode === 'jira') &&
+            loadStatus === 'ready' && (
             <>
               {loadError && (
                 <div className="demo-strip" role="alert">
@@ -362,7 +433,7 @@ export const App: React.FC = () => {
                   teamMembers={teamMembers}
                   onUpdateStatus={handleUpdateTaskStatus}
                   onAddTask={handleAddTask}
-                  readOnly={uiMode !== 'demo'}
+                  readOnly={runtimeMode !== 'demo' || uiMode !== 'demo'}
                 />
               )}
 
@@ -393,7 +464,10 @@ export const App: React.FC = () => {
                 <SettingsPage
                   settings={settings}
                   uiMode={uiMode}
-                  onSwitchUiMode={setUiMode}
+                  onSwitchUiMode={handleSwitchUiMode}
+                  modeSwitchDisabled={!canSwitchMode}
+                  isLiveJira={isLiveJiraSession}
+                  isJiraError={isJiraErrorSession}
                   integrationStatus={displayedIntegrationStatus}
                   onUpdateSettings={setSettings}
                 />

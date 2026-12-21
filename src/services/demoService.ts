@@ -49,6 +49,7 @@ export const DEMO_INTEGRATION_STATUS: IntegrationStatus = {
   projectKey: null,
   lastSyncedAt: null,
   datasetVersion: DEMO_DATA_VERSION,
+  syncState: 'demo',
 };
 
 function buildDemoAssistantReply(

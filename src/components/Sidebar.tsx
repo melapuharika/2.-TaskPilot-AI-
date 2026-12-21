@@ -26,6 +26,8 @@ interface SidebarProps {
   onSelectSection: (section: NavSection) => void;
   openTasksCount: number;
   uiMode: DataSourceMode;
+  isLiveJira?: boolean;
+  isJiraError?: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -48,10 +50,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSection,
   openTasksCount,
   uiMode,
+  isLiveJira = false,
+  isJiraError = false,
   mobileOpen,
   onCloseMobile,
 }) => {
-  const isJiraPreview = uiMode === 'jira';
+  const isJiraPreview = uiMode === 'jira' && !isLiveJira && !isJiraError;
+  const isJiraMode = isLiveJira || isJiraError || isJiraPreview;
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -113,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} />
                 <span>{label}</span>
-                {id === 'my-tasks' && !isJiraPreview && openTasksCount > 0 && (
+                {id === 'my-tasks' && !isJiraPreview && !isJiraError && openTasksCount > 0 && (
                   <span className="nav-item-badge">{openTasksCount}</span>
                 )}
               </button>
@@ -124,20 +129,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           className="sidebar-footer"
           style={
-            isJiraPreview
-              ? { borderColor: 'var(--border-strong)' }
+            isJiraMode
+              ? { borderColor: isJiraError ? 'var(--color-danger-border)' : 'var(--border-strong)' }
               : undefined
           }
         >
           <div
             className="sidebar-footer-title"
-            style={isJiraPreview ? { color: 'var(--text-secondary)' } : undefined}
+            style={
+              isJiraMode
+                ? { color: isJiraError ? 'var(--color-danger)' : 'var(--text-secondary)' }
+                : undefined
+            }
           >
-            {isJiraPreview ? <Link2Off size={14} /> : <AlertCircle size={14} />}
-            <span>{isJiraPreview ? 'Jira Not Connected' : 'Demo Mode Active'}</span>
+            {isJiraMode ? <Link2Off size={14} /> : <AlertCircle size={14} />}
+            <span>
+              {isJiraError
+                ? 'Jira Context Error'
+                : isLiveJira
+                ? 'Jira Read-Only Session'
+                : isJiraPreview
+                ? 'Jira Not Connected'
+                : 'Demo Mode Active'}
+            </span>
           </div>
           <p className="sidebar-footer-text">
-            {isJiraPreview
+            {isJiraError
+              ? 'Unable to load Jira project data safely. Demo Mode fallback is disabled.'
+              : isLiveJira
+              ? 'Viewing read-only Jira project data via the injected bridge. Editing is disabled and no Demo sample data is shown.'
+              : isJiraPreview
               ? 'Read-only preview state. Live Jira Cloud integration is not connected yet.'
               : 'Not connected to Jira. Using local sample data with zero paid APIs or Forge registration.'}
           </p>

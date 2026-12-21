@@ -3,6 +3,7 @@ node_modules/
 
 # Production build output
 dist/
+backend/dist/
 *.local
 
 # Environment variables & secrets (allow committed example templates)

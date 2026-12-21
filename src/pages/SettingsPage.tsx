@@ -13,6 +13,9 @@ interface SettingsPageProps {
   settings: WorkspaceSettings;
   uiMode: DataSourceMode;
   onSwitchUiMode: (mode: DataSourceMode) => void;
+  modeSwitchDisabled?: boolean;
+  isLiveJira?: boolean;
+  isJiraError?: boolean;
   integrationStatus: IntegrationStatus;
   onUpdateSettings: (next: WorkspaceSettings) => void;
 }
@@ -21,9 +24,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   settings,
   uiMode,
   onSwitchUiMode,
+  modeSwitchDisabled = false,
+  isLiveJira = false,
+  isJiraError = false,
   integrationStatus,
   onUpdateSettings,
 }) => {
+  const isJiraSession = isLiveJira || isJiraError;
+  const switcherDisabled = modeSwitchDisabled || isJiraSession;
   const [savedNotice, setSavedNotice] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
 
@@ -216,36 +224,69 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
           <span className="badge badge-warning">
-            {uiMode === 'demo' ? 'Demo Mode Active' : 'Not Connected · Read-Only'}
+            {isJiraError
+              ? 'Jira Error · Fallback Disabled'
+              : isLiveJira
+              ? 'Jira Read-Only Session'
+              : uiMode === 'demo'
+              ? 'Demo Mode Active'
+              : 'Not Connected · Read-Only'}
           </span>
         </div>
 
         <div style={{ marginBottom: '16px' }}>
           <div className="field-label" style={{ marginBottom: '6px' }}>
-            Display Mode (Jira connection stays disabled until implemented)
+            {isJiraSession
+              ? 'Mode switching is disabled during a Jira project session'
+              : 'Display Mode (Jira connection stays disabled until implemented)'}
           </div>
           <div className="segmented" role="group" aria-label="Workspace display mode">
             <button
               type="button"
-              className={`segmented-btn ${uiMode === 'demo' ? 'active' : ''}`}
-              aria-pressed={uiMode === 'demo'}
-              onClick={() => onSwitchUiMode('demo')}
+              className={`segmented-btn ${!isJiraSession && uiMode === 'demo' ? 'active' : ''}`}
+              aria-pressed={!isJiraSession && uiMode === 'demo'}
+              disabled={switcherDisabled}
+              onClick={() => {
+                if (!switcherDisabled) onSwitchUiMode('demo');
+              }}
             >
               Demo Mode (Sample Data)
             </button>
             <button
               type="button"
-              className={`segmented-btn ${uiMode === 'jira' ? 'active' : ''}`}
-              aria-pressed={uiMode === 'jira'}
-              onClick={() => onSwitchUiMode('jira')}
+              className={`segmented-btn ${isJiraSession || uiMode === 'jira' ? 'active' : ''}`}
+              aria-pressed={isJiraSession || uiMode === 'jira'}
+              disabled={switcherDisabled}
+              onClick={() => {
+                if (!switcherDisabled) onSwitchUiMode('jira');
+              }}
             >
-              Jira Mode (Not Connected · Read-Only)
+              {isLiveJira
+                ? 'Jira Mode (Read-Only Session)'
+                : 'Jira Mode (Not Connected · Read-Only)'}
             </button>
           </div>
         </div>
 
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6, maxWidth: '72ch' }}>
-          {uiMode === 'demo' ? (
+          {isJiraError ? (
+            <>
+              Jira project data could not be loaded safely. TaskPilot AI will{' '}
+              <strong>never fall back to Demo Mode sample data</strong> during a Jira session error.
+            </>
+          ) : isLiveJira ? (
+            <>
+              You are viewing a <strong>read-only Jira project session</strong>
+              {integrationStatus.projectKey ? (
+                <>
+                  {' '}
+                  for <strong>{integrationStatus.projectKey}</strong>
+                </>
+              ) : null}
+              . Editing and Demo Mode switching are disabled so Jira data and sample data remain
+              strictly separated.
+            </>
+          ) : uiMode === 'demo' ? (
             <>
               TaskPilot AI is running in <strong>Demo Mode</strong> with isolated local sample data.
               No Jira site is linked, no Forge app has been registered, no paid APIs are enabled,
@@ -272,7 +313,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div style={{ padding: '12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface-subtle)' }}>
             <div className="field-label">Active Data Layer</div>
             <div className="mono" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
-              {uiMode === 'demo'
+              {isJiraError
+                ? 'forgeBridge (Error · No Fallback)'
+                : isLiveJira
+                ? 'forgeBridge -> jiraDataSource (Read-Only)'
+                : uiMode === 'demo'
                 ? 'serviceFactory -> demoService'
                 : 'jiraService (Not Connected)'}
             </div>

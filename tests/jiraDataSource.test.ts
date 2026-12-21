@@ -256,6 +256,7 @@ test('adapter exposes strictly read-only TaskPilotDataSource methods and leaves 
       'getAttentionSignals',
       'getInitialSettings',
       'getIntegrationStatus',
+      'getPaginationState',
       'getPromptSuggestions',
       'getReports',
       'getTasks',

@@ -337,7 +337,10 @@ export const MyTasksPage: React.FC<MyTasksPageProps> = ({
                     const assignee = task.assigneeId ? memberMap.get(task.assigneeId) : undefined;
                     return (
                       <tr key={task.id}>
-                        <td className="mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                        <td
+                          className="mono"
+                          style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}
+                        >
                           {task.key}
                         </td>
                         <td>

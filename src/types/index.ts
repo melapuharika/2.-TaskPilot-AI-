@@ -154,6 +154,13 @@ export interface SavedReport {
   format: 'CSV' | 'Summary';
 }
 
+export type IntegrationSyncState =
+  | 'demo'
+  | 'disconnected'
+  | 'syncing'
+  | 'synced'
+  | 'error';
+
 export interface IntegrationStatus {
   mode: DataSourceMode;
   connected: boolean;
@@ -162,6 +169,14 @@ export interface IntegrationStatus {
   projectKey: string | null;
   lastSyncedAt: string | null;
   datasetVersion?: string;
+  syncState?: IntegrationSyncState;
+}
+
+export interface PaginationState {
+  readonly truncated: boolean;
+  readonly nextPageToken: string | null;
+  readonly requestedLimit: number;
+  readonly loadedCount: number;
 }
 
 export interface NotificationSettings {
@@ -182,6 +197,7 @@ export interface WorkspaceSettings {
 /* ---- Shared Read-Only Resolver Envelope Contract (Frontend & Backend) ---- */
 
 export type ResolverErrorCode =
+  | 'INVALID_CONTEXT'
   | 'INVALID_INPUT'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'

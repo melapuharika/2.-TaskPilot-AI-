@@ -10,12 +10,15 @@ import './styles/tokens.css';
 import './styles/global.css';
 import './styles/layout.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { createInitialForgeBridge } from './services/forgeBridgeBootstrap';
 import App from './App';
+
+const forgeBridge = createInitialForgeBridge();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <App bridge={forgeBridge} />
     </ErrorBoundary>
   </React.StrictMode>
 );

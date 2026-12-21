@@ -1,0 +1,39 @@
+# TaskPilot AI — Minimal Atlassian Forge Manifest (Offline Draft)
+# ----------------------------------------------------------------------------
+# REGISTRATION PENDING:
+#   Do NOT invent or fabricate `app.id`. Run `forge create` only after
+#   confirming your Atlassian Developer Space and reviewing current Forge
+#   pricing/terms so Forge CLI writes the real `ari:cloud:ecosystem::app/...`.
+#
+# Also pending before `forge deploy`:
+#   1. Run `npm run build:forge` to emit `backend/dist/index.js`.
+#   2. Run `npm run build` to emit frontend assets into `dist/`.
+#   3. Run `forge lint` to validate this manifest against live Forge rules.
+
+modules:
+  jira:projectPage:
+    - key: taskpilot-project-page
+      title: TaskPilot AI
+      resource: main
+      resolver:
+        function: resolver
+
+  function:
+    - key: resolver
+      handler: index.handler
+
+resources:
+  - key: main
+    path: dist
+
+app:
+  runtime:
+    name: nodejs26.x
+  package:
+    bundler: manual@2026
+    path: backend/dist
+  # id: PENDING — populated by `forge create` (never fabricate an app ID)
+
+permissions:
+  scopes:
+    - read:jira-work

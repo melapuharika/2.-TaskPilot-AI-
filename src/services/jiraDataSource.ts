@@ -6,7 +6,8 @@
  *
  * STRICT STATUS & GUARANTEES:
  * - OFFLINE & DISCONNECTED BY DEFAULT — NOT activated in serviceFactory.ts or App.tsx.
- * - `isJiraConnected()` remains `false`; `getIntegrationStatus().connected` is always `false`.
+ * - `getIntegrationStatus().connected` stays `false` by default (`sourceKind: 'offline-mock'`)
+ *   and becomes `true` only when `sourceKind === 'forge-live'` after a validated response succeeds.
  * - ZERO @forge/* imports, ZERO fetch()/axios calls, ZERO API keys/tokens/credentials.
  * - ZERO write/create/update/delete methods (returned adapter object is frozen).
  * - ZERO fallback to Demo Mode sample data.
@@ -23,7 +24,6 @@ import { parseProjectKey } from '../utils/projectKey.ts';
 import type { TaskPilotDataSource } from './dataSource.ts';
 import {
   createJiraResolverClient,
-  isJiraConnected,
   JIRA_INTEGRATION_PLACEHOLDER,
   type InvokeResolverFn,
 } from './jiraService.ts';
@@ -49,11 +49,15 @@ import {
 import type {
   AssistantReply,
   IntegrationStatus,
+  IntegrationSyncState,
   JiraDashboardPayload,
+  PaginationState,
   TaskItem,
   TeamMember,
   WorkspaceSettings,
 } from '../types/index.ts';
+
+export type JiraDataSourceKind = 'offline-mock' | 'forge-live';
 
 export interface JiraDataSourceOptions {
   /** Injected resolver invoke function (future `@forge/bridge` `invoke` or test mock). */
@@ -64,6 +68,35 @@ export interface JiraDataSourceOptions {
   limit?: number;
   /** Optional opaque continuation token from a previous page. */
   nextPageToken?: string;
+  /**
+   * Explicitly marks whether this adapter is backed by a live Forge runtime.
+   * Defaults to `'offline-mock'`, which always keeps `connected: false`.
+   */
+  sourceKind?: JiraDataSourceKind;
+}
+
+/**
+ * Pure helper returning options for the next Jira issue page only when the
+ * current page is explicitly truncated with a non-empty continuation token.
+ * Never invents tokens or total counts.
+ */
+export function getNextPageOptions(
+  currentOptions: JiraDataSourceOptions,
+  paginationState: PaginationState | null | undefined
+): JiraDataSourceOptions | null {
+  if (
+    !paginationState ||
+    paginationState.truncated !== true ||
+    typeof paginationState.nextPageToken !== 'string' ||
+    !paginationState.nextPageToken.trim()
+  ) {
+    return null;
+  }
+
+  return {
+    ...currentOptions,
+    nextPageToken: paginationState.nextPageToken.trim(),
+  };
 }
 
 const JIRA_READ_ONLY_PROMPTS: readonly string[] = Object.freeze([
@@ -182,15 +215,33 @@ export function createJiraDataSource(options: JiraDataSourceOptions): TaskPilotD
 
   let inFlightDashboard: Promise<JiraDashboardPayload> | null = null;
   let lastFetchedAt: string | null = null;
+  let hasVerifiedResponse = false;
+  let syncState: IntegrationSyncState = 'disconnected';
+  let lastPaginationState: PaginationState | null = null;
+  const isLiveSource = options.sourceKind === 'forge-live';
 
-  const getIntegrationStatusSnapshot = (): IntegrationStatus => ({
-    ...JIRA_INTEGRATION_PLACEHOLDER,
-    // Strictly stays disconnected while `isJiraConnected()` is false.
-    connected: isJiraConnected(),
-    label: 'Jira Mode – Not Connected (Offline Read-Only Adapter)',
-    projectKey: safeProjectKey,
-    lastSyncedAt: lastFetchedAt,
-  });
+  const getIntegrationStatusSnapshot = (): IntegrationStatus => {
+    const verifiedConnected = isLiveSource && hasVerifiedResponse && syncState === 'synced';
+    const label = verifiedConnected
+      ? 'Jira Read-Only – Connected'
+      : syncState === 'syncing'
+      ? 'Jira Read-Only – Syncing...'
+      : syncState === 'error'
+      ? 'Jira Mode – Sync Failed (Not Connected)'
+      : isLiveSource
+      ? 'Jira Read-Only – Not Synced Yet'
+      : 'Jira Mode – Not Connected (Offline Read-Only Adapter)';
+
+    return {
+      ...JIRA_INTEGRATION_PLACEHOLDER,
+      // Never report connected unless backed by a live runtime AND a validated response succeeded.
+      connected: verifiedConnected,
+      label,
+      projectKey: safeProjectKey,
+      lastSyncedAt: lastFetchedAt,
+      syncState,
+    };
+  };
 
   /**
    * Coalesces concurrent calls (e.g. `Promise.all([getTasks(), getTeamMembers()])`)
@@ -198,6 +249,7 @@ export function createJiraDataSource(options: JiraDataSourceOptions): TaskPilotD
    */
   const fetchDashboard = (): Promise<JiraDashboardPayload> => {
     if (!inFlightDashboard) {
+      syncState = 'syncing';
       inFlightDashboard = client
         .getDashboardData({
           projectKey: options.projectKey,
@@ -205,8 +257,27 @@ export function createJiraDataSource(options: JiraDataSourceOptions): TaskPilotD
           nextPageToken: options.nextPageToken,
         })
         .then((payload) => {
+          hasVerifiedResponse = true;
           lastFetchedAt = payload.meta.fetchedAt;
+          syncState = 'synced';
+          lastPaginationState = Object.freeze({
+            truncated: payload.truncated,
+            nextPageToken:
+              typeof payload.nextPageToken === 'string' && payload.nextPageToken.trim()
+                ? payload.nextPageToken.trim()
+                : null,
+            requestedLimit: payload.meta.requestedLimit,
+            loadedCount: payload.tasks.length,
+          });
           return payload;
+        })
+        .catch((err) => {
+          // Clear previously verified sync state on any failed fetch/refresh.
+          hasVerifiedResponse = false;
+          lastFetchedAt = null;
+          lastPaginationState = null;
+          syncState = 'error';
+          throw err;
         })
         .finally(() => {
           inFlightDashboard = null;
@@ -257,6 +328,11 @@ export function createJiraDataSource(options: JiraDataSourceOptions): TaskPilotD
     getReports: () => Promise.resolve([]),
 
     getPromptSuggestions: () => Promise.resolve([...JIRA_READ_ONLY_PROMPTS]),
+
+    getPaginationState: () =>
+      Promise.resolve(
+        lastPaginationState ? Object.freeze({ ...lastPaginationState }) : null
+      ),
 
     getAttentionSignals: (currentTasks, team, referenceDate = new Date()) =>
       Promise.resolve(evaluateTeamAttention(currentTasks, team, { referenceDate })),

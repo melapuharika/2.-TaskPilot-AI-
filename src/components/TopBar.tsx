@@ -19,6 +19,8 @@ interface TopBarProps {
   userName: string;
   userRole: string;
   uiMode: DataSourceMode;
+  isLiveJira?: boolean;
+  isJiraError?: boolean;
   integrationStatus: IntegrationStatus | null;
 }
 
@@ -66,18 +68,42 @@ export const TopBar: React.FC<TopBarProps> = ({
   userName,
   userRole,
   uiMode,
+  isLiveJira = false,
+  isJiraError = false,
   integrationStatus,
 }) => {
   const info = SECTION_HEADERS[activeSection];
-  const isJiraPreview = uiMode === 'jira';
-  const badgeLabel = isJiraPreview
+  const isJiraPreview = uiMode === 'jira' && !isLiveJira && !isJiraError;
+  const isJiraMode = isLiveJira || isJiraError || isJiraPreview;
+  const projectKeySuffix = integrationStatus?.projectKey
+    ? ` · ${integrationStatus.projectKey}`
+    : '';
+  const badgeLabel = isJiraError
+    ? 'Jira Mode – Unavailable (Error)'
+    : isLiveJira
+    ? `Jira Read-Only Session${projectKeySuffix}`
+    : isJiraPreview
     ? 'Jira Mode – Not Connected (Read-Only)'
     : integrationStatus?.label ?? 'Demo Mode – Not Connected to Jira';
-  const badgeShort = isJiraPreview ? 'Jira (Read-Only)' : 'Demo Mode';
-  const badgeExtra = isJiraPreview
+  const badgeShort = isJiraError
+    ? 'Jira (Error)'
+    : isLiveJira
+    ? 'Jira (Read-Only)'
+    : isJiraPreview
+    ? 'Jira (Read-Only)'
+    : 'Demo Mode';
+  const badgeExtra = isJiraError
+    ? ' – Unavailable'
+    : isLiveJira
+    ? projectKeySuffix || ' – Active Session'
+    : isJiraPreview
     ? ' – Not Connected'
     : ' – Not Connected to Jira';
-  const badgeTitle = isJiraPreview
+  const badgeTitle = isJiraError
+    ? 'Unable to load Jira project context safely. Demo Mode fallback is disabled.'
+    : isLiveJira
+    ? 'Viewing read-only Jira project data through the injected bridge. Demo sample data is disabled.'
+    : isJiraPreview
     ? 'Previewing Read-Only Jira Mode. No Jira site, API call, or authentication is active.'
     : 'TaskPilot AI is running with isolated sample data and is not connected to Jira.';
 
@@ -106,11 +132,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           aria-label={badgeLabel}
           title={badgeTitle}
           style={
-            isJiraPreview
+            isJiraMode
               ? {
-                  background: 'var(--bg-surface-hover)',
-                  color: 'var(--text-secondary)',
-                  borderColor: 'var(--border-strong)',
+                  background: isJiraError
+                    ? 'var(--color-danger-soft)'
+                    : 'var(--bg-surface-hover)',
+                  color: isJiraError ? 'var(--color-danger)' : 'var(--text-secondary)',
+                  borderColor: isJiraError
+                    ? 'var(--color-danger-border)'
+                    : 'var(--border-strong)',
                 }
               : undefined
           }
@@ -119,9 +149,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="demo-pill-dot"
             aria-hidden="true"
             style={
-              isJiraPreview
+              isJiraMode
                 ? {
-                    background: 'var(--text-muted)',
+                    background: isJiraError
+                      ? 'var(--color-danger)'
+                      : isLiveJira
+                      ? 'var(--color-success)'
+                      : 'var(--text-muted)',
                     boxShadow: 'none',
                     animation: 'none',
                   }
@@ -139,8 +173,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="btn btn-secondary btn-icon"
           onClick={onRefresh}
           disabled={isRefreshing || isJiraPreview}
-          title={isJiraPreview ? 'Refresh unavailable while Jira is not connected' : 'Refresh workspace data'}
-          aria-label={isJiraPreview ? 'Refresh unavailable while Jira is not connected' : 'Refresh workspace data'}
+          title={
+            isJiraPreview
+              ? 'Refresh unavailable while Jira is not connected'
+              : isJiraError
+              ? 'Retry loading Jira project data'
+              : isLiveJira
+              ? 'Refresh Jira project data'
+              : 'Refresh workspace data'
+          }
+          aria-label={
+            isJiraPreview
+              ? 'Refresh unavailable while Jira is not connected'
+              : isJiraError
+              ? 'Retry loading Jira project data'
+              : isLiveJira
+              ? 'Refresh Jira project data'
+              : 'Refresh workspace data'
+          }
         >
           <RefreshCw size={15} className={isRefreshing ? 'spin' : undefined} />
         </button>

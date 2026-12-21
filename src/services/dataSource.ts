@@ -12,6 +12,7 @@ import type {
   AssistantReply,
   AttentionSignal,
   IntegrationStatus,
+  PaginationState,
   SavedReport,
   SprintVelocityPoint,
   TaskItem,
@@ -29,6 +30,7 @@ export interface TaskPilotDataSource {
   getAIInsights(): Promise<AIInsight[]>;
   getReports(): Promise<SavedReport[]>;
   getPromptSuggestions(): Promise<string[]>;
+  getPaginationState?(): Promise<PaginationState | null>;
   getAttentionSignals(
     currentTasks: TaskItem[],
     team: TeamMember[],

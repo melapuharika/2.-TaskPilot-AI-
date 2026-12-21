@@ -34,6 +34,7 @@ export const JIRA_INTEGRATION_PLACEHOLDER: IntegrationStatus = {
   siteUrl: null,
   projectKey: null,
   lastSyncedAt: null,
+  syncState: 'disconnected',
 };
 
 /**
@@ -61,6 +62,7 @@ export interface JiraReadOnlyClient {
 }
 
 const VALID_ERROR_CODES = new Set<ResolverErrorCode>([
+  'INVALID_CONTEXT',
   'INVALID_INPUT',
   'UNAUTHORIZED',
   'FORBIDDEN',
@@ -301,7 +303,13 @@ export function createJiraResolverClient(invoke: InvokeResolverFn): JiraReadOnly
       let rawEnvelope: unknown;
       try {
         rawEnvelope = await invoke(GET_DASHBOARD_DATA_RESOLVER_KEY, payload);
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'BridgeTimeoutError') {
+          throw new JiraClientError(
+            'UPSTREAM_ERROR',
+            'Jira request timed out. Please try again.'
+          );
+        }
         // Never expose raw bridge/runtime exceptions, stacks, or secrets.
         throw new JiraClientError(
           'UPSTREAM_ERROR',

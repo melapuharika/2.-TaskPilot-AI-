@@ -52,7 +52,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const inProgressTasks = tasks.filter((t) => t.status === 'in-progress').length;
   const reviewTasks = tasks.filter((t) => t.status === 'review').length;
   const todoTasks = tasks.filter((t) => t.status === 'todo').length;
-  const atRiskTasks = tasks.filter((t) => t.aiRiskFlag === 'at-risk' || t.aiRiskFlag === 'blocked');
+  const atRiskTasks = tasks.filter(
+    (t) => t.status !== 'done' && (t.aiRiskFlag === 'at-risk' || t.aiRiskFlag === 'blocked')
+  );
 
   const totalPoints = tasks.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);
   const completedPoints = tasks
