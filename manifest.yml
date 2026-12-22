@@ -32,8 +32,7 @@ app:
   package:
     bundler: manual@2026
     path: backend/dist
-  # id: PENDING — populated by `forge create` (never fabricate an app ID)
-
+  id: ari:cloud:ecosystem::app/d0e1284a-1b7b-4a7f-85fa-b4848d578d3e
 permissions:
   scopes:
     - read:jira-work

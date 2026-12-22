@@ -174,17 +174,19 @@ test('createForgeEntry scopes queries to jira:projectPage context and blocks mis
   }
 });
 
-test('manifest.yml draft stays read-only, uses nodejs26.x, and never fabricates an app.id', () => {
+test('manifest.yml stays read-only, uses nodejs26.x + manual@2026, and has a valid registered app.id', () => {
   const manifest = fs.readFileSync('manifest.yml', 'utf8');
 
   assert.match(manifest, /jira:projectPage:/);
   assert.match(manifest, /handler:\s*index\.handler/);
   assert.match(manifest, /path:\s*dist/);
+  assert.match(manifest, /bundler:\s*manual@2026/);
+  assert.match(manifest, /path:\s*backend\/dist/);
   assert.match(manifest, /name:\s*nodejs26\.x/);
   assert.match(manifest, /-\s*read:jira-work/);
+  assert.match(manifest, /^\s+id:\s*ari:cloud:ecosystem::app\/[0-9a-f-]+$/im);
 
   assert.doesNotMatch(manifest, /write:jira-work/);
-  assert.doesNotMatch(manifest, /ari:cloud:ecosystem::app\/[a-z0-9-]+/i);
   assert.doesNotMatch(manifest, /storage:/);
 });
 
